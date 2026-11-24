@@ -24,7 +24,7 @@ const ACCOUNT_MAP: Record<string, { id: number; name: string }> =
   '1238': { id: 22, name: 'SBI Pulse CC' },
   '4674': { id: 23, name: 'HDFC PhonePe Ultimo' },
   '6282': { id: 27, name: 'HSBC CC' },
-  '9639': { id: 30, name: 'HDFC CC Regalia Gold' },
+  '9639': { id: 31, name: 'HDFC CC Regalia Gold' },
   '4518': { id: 4, name: 'Canara Bank' },
 };
 
