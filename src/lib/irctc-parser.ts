@@ -188,6 +188,8 @@ export function buildIrctcNotification(booking: IrctcBooking) {
   const title = `🚆 Ticket Booked: ${booking.trainNumber} ${booking.trainName}`;
   const body = `PNR ${booking.pnr} • ${from} → ${to} • ${booking.departure} • ${seats}`;
 
+  // Note: FCM rejects reserved data keys such as "from", "notification",
+  // "message_type" and anything prefixed "google" / "gcm".
   const data: Record<string, string> = {
     type: 'IRCTC_BOOKING',
     pnr: booking.pnr,
@@ -195,9 +197,9 @@ export function buildIrctcNotification(booking: IrctcBooking) {
     trainName: booking.trainName,
     quota: booking.quota,
     travelClass: booking.travelClass,
-    from: booking.from,
+    fromStation: booking.from,
     fromCode: from,
-    to: booking.to,
+    toStation: booking.to,
     toCode: to,
     boardingAt: booking.boardingAt,
     journeyDate: booking.journeyDate,
