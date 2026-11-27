@@ -2,6 +2,15 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { insertExpenseTransaction } from '@/lib/db';
 import { sendToAllDevices } from '@/lib/fcm';
+import {
+  isIrctcBookingSubject,
+  parseIrctcBooking,
+  hasPassenger,
+  buildIrctcNotification,
+} from '@/lib/irctc-parser';
+
+/** Only notify for IRCTC bookings that include this passenger (whole-word, case-insensitive). */
+const IRCTC_NOTIFY_PASSENGER = process.env.IRCTC_NOTIFY_PASSENGER || 'Ajay';
 
 interface ParsedTransaction 
 {
@@ -293,6 +302,31 @@ export async function POST(request: NextRequest) {
     const rawHtmlText: string = String(payload?.html || '');
     const htmlText: string = stripHtml(rawHtmlText);
     const text: string = subjectText || summaryText || htmlText;
+
+    // IRCTC booking confirmations are handled separately from bank alerts.
+    if (isIrctcBookingSubject(subjectText)) {
+      const booking = parseIrctcBooking(rawHtmlText);
+      if (!booking) {
+        console.log('⚠️ IRCTC mail received but booking details could not be parsed');
+        return NextResponse.json({ success: true, message: 'IRCTC mail received, could not parse booking' });
+      }
+
+      console.log('🚆 Parsed IRCTC booking:', booking);
+
+      if (!hasPassenger(booking, IRCTC_NOTIFY_PASSENGER)) {
+        return NextResponse.json({ success: true, message: 'IRCTC booking parsed, passenger not matched', booking });
+      }
+
+      const { title, body, data } = buildIrctcNotification(booking);
+      try {
+        await sendToAllDevices(title, body, data);
+        console.log('📲 IRCTC push notification sent');
+      } catch (e) {
+        console.error('FCM notification error:', e);
+      }
+
+      return NextResponse.json({ success: true, message: 'IRCTC booking parsed and notification sent', booking });
+    }
 
     if (!text) {
       return NextResponse.json({ success: true, message: 'Webhook received, no content to parse' });
