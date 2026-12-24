@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import { getAccountName } from '@/lib/account-cache';
+import { getAccountId } from '@/lib/account-cache';
 import { sendToAllDevices } from '@/lib/fcm';
 import {
   isIrctcBookingSubject,
@@ -20,22 +20,22 @@ interface ParsedTransaction
 }
 
 /**
- * Map account last 4 digits to account ID. Names come from Catalyst's AccountDetails table;
- * fallbackName is used only when Catalyst can't provide one.
+ * Map account last 4 digits to account name. IDs live only in Catalyst's AccountDetails
+ * table, so each name here must match a NAME there (case-insensitive).
  * A single fromAddress can have multiple accounts (e.g. multiple CCs from same bank).
  */
-const ACCOUNT_MAP: Record<string, { id: number; fallbackName: string }> = 
+const ACCOUNT_NAME_MAP: Record<string, string> = 
 {
-  '9003': { id: 9, fallbackName: 'ICICI Coral CC' },
-  '1004': { id: 7, fallbackName: 'Amazon Pay ICICI CC' },
-  '8789': { id: 3, fallbackName: 'HDFC Bank' },
-  '2138': { id: 20, fallbackName: 'HDFC Diners Black' },
-  '9615': { id: 18, fallbackName: 'Airtel Axis CC' },
-  '1238': { id: 22, fallbackName: 'SBI Pulse CC' },
-  '4674': { id: 23, fallbackName: 'HDFC PhonePe Ultimo' },
-  '6282': { id: 27, fallbackName: 'HSBC CC' },
-  '9639': { id: 31, fallbackName: 'HDFC CC Regalia Gold' },
-  '4518': { id: 4, fallbackName: 'Canara Bank' },
+  '9003': 'ICICI Coral CC',
+  '1004': 'Amazon Pay ICICI CC',
+  '8789': 'HDFC Bank',
+  '2138': 'HDFC Diners Black',
+  '9615': 'Airtel Axis CC',
+  '1238': 'SBI Pulse CC',
+  '4674': 'HDFC PhonePe Ultimo',
+  '6282': 'HSBC CC',
+  '9639': 'HDFC CC Regalia Gold',
+  '4518': 'Canara Bank',
 };
 
 // ---------------------------------------------------------------------------
@@ -278,21 +278,21 @@ function parseTransaction(fromAddress: string, text: string): ParsedTransaction 
 }
 
 /**
- * Resolve an account from its last 4 digits. If Catalyst is down or has no such ID,
- * the local fallback name is used and `fromCatalyst` is false.
+ * Resolve an account from its last 4 digits. `id` is null when Catalyst is down
+ * or has no account with that name.
  */
-async function findAccount(last4: string): Promise<{ id: number; name: string; fromCatalyst: boolean } | null> {
-  const account = ACCOUNT_MAP[last4];
-  if (!account) return null;
+async function findAccount(last4: string): Promise<{ id: string | null; name: string } | null> {
+  const name = ACCOUNT_NAME_MAP[last4];
+  if (!name) return null;
 
+  let id: string | null = null;
   try {
-    const name = await getAccountName(account.id);
-    if (name) return { id: account.id, name, fromCatalyst: true };
-    console.warn(`⚠️ Account ID ${account.id} not found in Catalyst AccountDetails`);
+    id = await getAccountId(name);
+    if (!id) console.warn(`⚠️ Account "${name}" not found in Catalyst AccountDetails`);
   } catch (e) {
     console.error('Catalyst account lookup failed:', e instanceof Error ? e.message : e);
   }
-  return { id: account.id, name: account.fallbackName, fromCatalyst: false };
+  return { id, name };
 }
 
 export async function POST(request: NextRequest) {
@@ -379,11 +379,10 @@ export async function POST(request: NextRequest) {
         'Add Transaction',
         notifMessage,
         {
-          accountId: String(account.id),
+          // Without an ID from Catalyst, send the account name instead.
+          ...(account.id ? { accountId: account.id } : { accountName: account.name }),
           amount: String(parsed.amount),
           description: parsed.description,
-          // Sent only when the name could not be read from Catalyst.
-          ...(account.fromCatalyst ? {} : { accountName: account.name }),
         }
       );
       console.log('📲 Push notification sent');

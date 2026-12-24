@@ -8,7 +8,18 @@
  *               CATALYST_REDIRECT_URI, CATALYST_ORG_ID,
  *               CATALYST_ENVIRONMENT ("Development" to target the development environment)
  */
-const REQUEST_TIMEOUT_MS = 5_000;
+const REQUEST_TIMEOUT_MS = 10_000;
+
+/** fetch with a timeout, whose network errors say which call failed and why. */
+async function catalystFetch(label: string, url: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, { ...init, cache: 'no-store', signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+  } catch (error) {
+    const { name, message, cause } = error as Error & { cause?: { code?: string } };
+    const reason = name === 'TimeoutError' ? `no response in ${REQUEST_TIMEOUT_MS / 1000}s` : cause?.code || message;
+    throw new Error(`${label} failed: ${reason} (${new URL(url).host})`);
+  }
+}
 
 let cachedToken: { value: string; expiresAt: number } | null = null;
 
@@ -41,11 +52,9 @@ async function requestAccessToken(): Promise<string> {
     params.set('redirect_uri', process.env.CATALYST_REDIRECT_URI);
   }
 
-  const response = await fetch(`${accountsDomain}/oauth/v2/token`, {
+  const response = await catalystFetch('Catalyst token refresh', `${accountsDomain}/oauth/v2/token`, {
     method: 'POST',
     body: params,
-    cache: 'no-store',
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   const result = await response.json().catch(() => null);
 
@@ -79,14 +88,13 @@ async function rowRequest(tableName: string, path = '', init: { method?: string;
   if (process.env.CATALYST_ENVIRONMENT) headers.Environment = process.env.CATALYST_ENVIRONMENT;
   if (init.body !== undefined) headers['Content-Type'] = 'application/json';
 
-  const response = await fetch(
+  const response = await catalystFetch(
+    `Catalyst ${method} on ${tableName}`,
     `${apiDomain}/baas/v1/project/${projectId}/table/${encodeURIComponent(tableName)}/row${path}`,
     {
       method,
       headers,
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
-      cache: 'no-store',
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     }
   );
 
