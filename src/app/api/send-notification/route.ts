@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { sendFCM } from '@/lib/fcm';
-import { query } from '@/lib/db';
+import { getDevices } from '@/lib/device-store';
 
 export async function POST(request: NextRequest) {
   try {
@@ -10,13 +10,13 @@ export async function POST(request: NextRequest) {
 
     let fcmToken = token;
 
-    // If deviceId is provided, look up the token from DB
+    // If deviceId is provided, look up the token in Catalyst
     if (!fcmToken && deviceId) {
-      const rows = await query('SELECT TOKEN FROM FCM_TOKENS WHERE ID = ?', [deviceId]);
-      if (rows.length === 0) {
+      const device = (await getDevices()).find((d) => d.ROWID === String(deviceId));
+      if (!device) {
         return NextResponse.json({ error: 'Device not found' }, { status: 404 });
       }
-      fcmToken = rows[0].TOKEN;
+      fcmToken = device.DEVICE_ID;
     }
 
     if (!fcmToken) {

@@ -298,12 +298,13 @@ export function AllTransactionsDialog({
 
   const fetchInvestmentAccounts = async () => {
     try {
-      const res = await fetch('/api/investment-accounts');
+      const configuredDomain = window.localStorage.getItem('finance-server-domain') || '';
+      if (!configuredDomain) return;
+
+      const res = await fetch(new URL('/api/bank-details', configuredDomain).toString());
       const data = await res.json();
       if (res.ok) {
-        // API returns array directly, not wrapped in object
-        setInvestmentAccounts(Array.isArray(data) ? data : []);
-        console.log("Fetched investment accounts:", data);
+        setInvestmentAccounts(data.investmentAccounts || []);
       } else {
         console.error("Failed to fetch investment accounts:", data);
       }

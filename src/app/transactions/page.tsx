@@ -208,9 +208,7 @@ export default function TransactionsPage() {
   const fetchReferenceData = async () => {
     await Promise.all([
       fetchCategories(),
-      fetchBankDetails(),
-      fetchCreditCardDetails(),
-      fetchInvestmentAccounts(),
+      fetchAccounts(),
     ]);
   };
 
@@ -243,9 +241,12 @@ export default function TransactionsPage() {
     }
   };
 
-  const fetchBankDetails = async () => {
+  const fetchAccounts = async () => {
     try {
-      const res = await fetch('/api/bank-details');
+      const configuredDomain = window.localStorage.getItem('finance-server-domain') || '';
+      if (!configuredDomain) return;
+
+      const res = await fetch(new URL('/api/bank-details', configuredDomain).toString());
       if (res.ok) {
         const data = await res.json();
         setBankAccounts((data.bankAccounts || []).map((acc: any) => ({
@@ -254,39 +255,17 @@ export default function TransactionsPage() {
           type: 'Bank' as const,
           balance: acc.balance,
         })));
-      }
-    } catch (error) {
-      console.error('Error fetching bank details:', error);
-    }
-  };
-
-  const fetchCreditCardDetails = async () => {
-    try {
-      const res = await fetch('/api/credit-card-details');
-      if (res.ok) {
-        const data = await res.json();
-        setCreditCards((data.creditCardDetails || []).map((card: any) => ({
+        setCreditCards((data.creditCardAccounts || []).map((card: any) => ({
           id: card.id,
           name: card.name,
           type: 'Credit Card' as const,
           usedAmount: card.usedAmount,
           totalLimit: card.totalLimit,
         })));
+        setInvestmentAccounts(data.investmentAccounts || []);
       }
     } catch (error) {
-      console.error('Error fetching credit card details:', error);
-    }
-  };
-
-  const fetchInvestmentAccounts = async () => {
-    try {
-      const res = await fetch('/api/investment-accounts');
-      const data = await res.json();
-      if (res.ok) {
-        setInvestmentAccounts(Array.isArray(data) ? data : []);
-      }
-    } catch (error) {
-      console.error('Error fetching investment accounts:', error);
+      console.error('Error fetching accounts:', error);
     }
   };
 

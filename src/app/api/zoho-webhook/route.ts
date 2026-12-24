@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import { insertExpenseTransaction } from '@/lib/db';
+import { getAccountName } from '@/lib/account-cache';
 import { sendToAllDevices } from '@/lib/fcm';
 import {
   isIrctcBookingSubject,
@@ -20,21 +20,22 @@ interface ParsedTransaction
 }
 
 /**
- * Map account last 4 digits to account ID and name.
+ * Map account last 4 digits to account ID. Names come from Catalyst's AccountDetails table;
+ * fallbackName is used only when Catalyst can't provide one.
  * A single fromAddress can have multiple accounts (e.g. multiple CCs from same bank).
  */
-const ACCOUNT_MAP: Record<string, { id: number; name: string }> = 
+const ACCOUNT_MAP: Record<string, { id: number; fallbackName: string }> = 
 {
-  '9003': { id: 9, name: 'ICICI Coral CC' },
-  '1004': { id: 7, name: 'Amazon Pay ICICI CC' },
-  '8789': { id: 3, name: 'HDFC Bank' },
-  '2138': { id: 20, name: 'HDFC Diners Black' },
-  '9615': { id: 18, name: 'Airtel Axis CC' },
-  '1238': { id: 22, name: 'SBI Pulse CC' },
-  '4674': { id: 23, name: 'HDFC PhonePe Ultimo' },
-  '6282': { id: 27, name: 'HSBC CC' },
-  '9639': { id: 31, name: 'HDFC CC Regalia Gold' },
-  '4518': { id: 4, name: 'Canara Bank' },
+  '9003': { id: 9, fallbackName: 'ICICI Coral CC' },
+  '1004': { id: 7, fallbackName: 'Amazon Pay ICICI CC' },
+  '8789': { id: 3, fallbackName: 'HDFC Bank' },
+  '2138': { id: 20, fallbackName: 'HDFC Diners Black' },
+  '9615': { id: 18, fallbackName: 'Airtel Axis CC' },
+  '1238': { id: 22, fallbackName: 'SBI Pulse CC' },
+  '4674': { id: 23, fallbackName: 'HDFC PhonePe Ultimo' },
+  '6282': { id: 27, fallbackName: 'HSBC CC' },
+  '9639': { id: 31, fallbackName: 'HDFC CC Regalia Gold' },
+  '4518': { id: 4, fallbackName: 'Canara Bank' },
 };
 
 // ---------------------------------------------------------------------------
@@ -276,8 +277,22 @@ function parseTransaction(fromAddress: string, text: string): ParsedTransaction 
   return null;
 }
 
-function findAccount(last4: string): { id: number; name: string } | null {
-  return ACCOUNT_MAP[last4] || null;
+/**
+ * Resolve an account from its last 4 digits. If Catalyst is down or has no such ID,
+ * the local fallback name is used and `fromCatalyst` is false.
+ */
+async function findAccount(last4: string): Promise<{ id: number; name: string; fromCatalyst: boolean } | null> {
+  const account = ACCOUNT_MAP[last4];
+  if (!account) return null;
+
+  try {
+    const name = await getAccountName(account.id);
+    if (name) return { id: account.id, name, fromCatalyst: true };
+    console.warn(`⚠️ Account ID ${account.id} not found in Catalyst AccountDetails`);
+  } catch (e) {
+    console.error('Catalyst account lookup failed:', e instanceof Error ? e.message : e);
+  }
+  return { id: account.id, name: account.fallbackName, fromCatalyst: false };
 }
 
 export async function POST(request: NextRequest) {
@@ -342,7 +357,7 @@ export async function POST(request: NextRequest) {
     console.log('💳 Parsed transaction:', parsed);
 
     // Find account by last 4 digits
-    const account = findAccount(parsed.accountLast4);
+    const account = await findAccount(parsed.accountLast4);
     if (!account) {
       console.warn(`⚠️ No account found ending with ${parsed.accountLast4}`);
       // Still send notification even if account not found
@@ -357,22 +372,19 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: true, message: 'Transaction parsed but account not found', parsed });
     }
 
-    // Insert expense transaction
-    const txId = await insertExpenseTransaction({
-      accountId: account.id,
-      amount: parsed.amount,
-      description: parsed.description || undefined,
-    });
-
-    console.log(`✅ Inserted transaction ${txId} for ${account.name}`);
-
     // Send push notification to all registered devices
     const notifMessage = `Transaction Amount: ₹${parsed.amount}, Account: ${account.name}${parsed.description ? `, Description: ${parsed.description}` : ''}`;
     try {
       await sendToAllDevices(
         'Add Transaction',
         notifMessage,
-        { transactionId: String(txId), accountId: String(account.id), amount: String(parsed.amount), description: parsed.description }
+        {
+          accountId: String(account.id),
+          amount: String(parsed.amount),
+          description: parsed.description,
+          // Sent only when the name could not be read from Catalyst.
+          ...(account.fromCatalyst ? {} : { accountName: account.name }),
+        }
       );
       console.log('📲 Push notification sent');
     } catch (e) {
@@ -381,8 +393,8 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      message: 'Transaction inserted and notification sent',
-      transaction: { id: txId, amount: parsed.amount, account: account.name, description: parsed.description },
+      message: 'Transaction parsed and notification sent',
+      transaction: { amount: parsed.amount, account: account.name, description: parsed.description },
     });
   } catch (error: unknown) {
     const errMsg = error instanceof Error ? error.message : 'Webhook processing failed';

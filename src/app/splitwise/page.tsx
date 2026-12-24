@@ -228,7 +228,10 @@ export default function SplitwisePage() {
 
   const fetchBankAccounts = useCallback(async () => {
     try {
-      const res = await fetch("/api/bank-details");
+      const configuredDomain = window.localStorage.getItem('finance-server-domain') || '';
+      if (!configuredDomain) return;
+
+      const res = await fetch(new URL('/api/bank-details', configuredDomain).toString());
       if (!res.ok) throw new Error("Failed to fetch bank accounts");
       const data = await res.json();
       setBankAccounts(

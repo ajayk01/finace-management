@@ -1,5 +1,5 @@
 import { GoogleAuth } from 'google-auth-library';
-import { query } from '@/lib/db';
+import { getDevices } from '@/lib/device-store';
 
 function getProjectId() {
   const projectId = process.env.FIREBASE_PROJECT_ID;
@@ -65,12 +65,12 @@ export async function sendFCM(token: string, title: string, body: string, data?:
  * Send a push notification to all registered devices.
  */
 export async function sendToAllDevices(title: string, body: string, data?: Record<string, string>) {
-  const devices = await query('SELECT TOKEN FROM FCM_TOKENS');
+  const devices = await getDevices();
   const results = [];
 
   for (const device of devices) {
     try {
-      const res = await sendFCM(device.TOKEN, title, body, data);
+      const res = await sendFCM(device.DEVICE_ID, title, body, data);
       results.push({ success: true, messageId: res.name });
     } catch (err) {
       console.error('FCM send failed for a device:', err);
