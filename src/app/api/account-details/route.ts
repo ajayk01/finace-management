@@ -14,7 +14,7 @@ interface AccountDetailsRow {
 const normalize = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase();
 
 // POST — add an account (ID and NAME) to Catalyst's AccountDetails table.
-// Not in the middleware's public paths, so it needs a logged-in session.
+// Listed in the middleware's public paths, so it needs no login (called by the mobile app).
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json().catch(() => null);
