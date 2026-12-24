@@ -1,5 +1,9 @@
 /** Runs once when the Next.js server starts. */
 export async function register() {
+  // On Vercel every cold start runs this and would hold up the request that caused it.
+  // Accounts and devices are read from Catalyst on first use there instead.
+  if (process.env.VERCEL) return;
+
   if (process.env.NEXT_RUNTIME === 'nodejs') {
     const { refreshAccountCache } = await import('@/lib/account-cache');
     const { fetchDevices } = await import('@/lib/device-store');
